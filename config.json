@@ -1,0 +1,9 @@
+{
+  "GOOGLE_CLOUD_PROJECT": "bizbricksclient",
+  "GOOGLE_APPLICATION_CREDENTIALS": "C:\\BizBricks.ai\\CodeBase\\bizbricksclient-623ea533bcff.json",
+  "DEFAULT_CLOUDRUN_API_URL": "https://document-processing-service-38231329931.us-central1.run.app",
+  "EXCEL_TEMPLATE_PATH": "C:\\BizBricks.ai\\Sample File Kwality\\Pick Report Template.xlsx",
+  "EXCEL_OUTPUT_PATH": "C:\\BizBricks.ai\\Sample File Kwality\\Pick Report Template Val.xlsx",
+  "MAPPING_COLLECTION_NAME": "ExcelMapper",
+  "JSON_DATA_PATH": "C:\\BizBricks.ai\\CodeBase\\ServerCode\\biz2BricksAgent\\data\\data.json"
+}
