@@ -1,7 +1,10 @@
+
+
 from DBExtractorUtil import get_unique_agent_ids_for_org
 from flask import Flask, request, jsonify
 from flask_cors import CORS
-from DBExtractorUtil import firestore_insert, firestore_select, getSearchResults
+import json
+from DBExtractorUtil import firestore_insert, firestore_select, insertAgentinfoAndfile
 from ExcelUtil import populate_excel_from_json_with_mapping
 
 app = Flask(__name__)
@@ -15,7 +18,33 @@ def api_firestore_insert():
     document = data.get('document')
     doc_ref = firestore_insert(document)
     return jsonify({'doc_ref': str(doc_ref)})
+from DBExtractorUtil import insert_agent_metadata
 
+
+@app.route('/firestore/insertagentinfoandfile', methods=['POST'])
+def api_insert_agentinfo_and_file():
+    if 'metadata' not in request.form or 'file' not in request.files:
+        return jsonify({'error': 'Both metadata (as JSON) and file are required'}), 400
+    try:
+        metadata = json.loads(request.form['metadata'])
+        file = request.files['file']
+        file_blob = file.read()
+        result = insertAgentinfoAndfile(metadata, file_blob=file_blob)
+        return jsonify({'result': str(result)})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/firestore/insertagentinfo', methods=['POST'])
+def api_insert_agent_metadata():
+    data = request.get_json()
+    if not data:
+        return jsonify({'error': 'No metadata provided'}), 400
+    try:
+        result = insert_agent_metadata(data)
+        return jsonify({'result': str(result)})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+    
 @app.route('/firestore/getAgentsList', methods=['POST'])
 def getAgentsList():
     data = request.get_json()

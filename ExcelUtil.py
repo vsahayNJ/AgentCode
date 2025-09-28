@@ -1,3 +1,51 @@
+def generate_signed_url(gcs_path):
+    """
+    Generates a signed (authenticated) URL for a GCS path (gs://bucket/blob).
+    Args:
+        gcs_path (str): The GCS path, e.g., 'gs://my-bucket/myfile.xlsx'
+        expiration (int): Expiration time in seconds (default: 1 hour)
+    Returns:
+        str: Signed URL for accessing the file
+    """
+    from datetime import timedelta
+    if not gcs_path.startswith('gs://'):
+        raise ValueError("gcs_path must start with 'gs://'")
+    from google.cloud import storage
+    path = gcs_path[5:]
+    bucket_name, blob_name = path.split('/', 1)
+    client = storage.Client()
+    bucket = client.bucket(bucket_name)
+    blob = bucket.blob(blob_name)
+    url = blob.generate_signed_url(expiration=timedelta(minutes=5))
+    return url
+
+def save_wb_to_gcs(wb, output_path):
+    """
+    Saves an openpyxl workbook to a Google Cloud Storage bucket at the given gs:// path.
+    Args:
+        wb: openpyxl Workbook object.
+        output_path: str, GCS path like 'gs://bucket_name/path/to/file.xlsx'.
+    Returns:
+        str: The GCS path where the file was saved.
+    """
+    from google.cloud import storage
+    import io
+    if not output_path.startswith('gs://'):
+        raise ValueError("output_path must be a GCS path starting with 'gs://'")
+    # Parse bucket and blob name
+    path = output_path[5:]
+    bucket_name, blob_name = path.split('/', 1)
+    # Save workbook to bytes buffer
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    buffer.seek(0)
+    # Upload to GCS
+    client = storage.Client()
+    bucket = client.bucket(bucket_name)
+    blob = bucket.blob(blob_name)
+    blob.upload_from_file(buffer, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    return output_path
+
 def map_json_keys_to_targetfields(json_data, mapping_collection):
     """
     Returns a new dict with keys replaced by mapping Targetfield for each Sourcefield found in json_data.
@@ -45,6 +93,7 @@ def populate_excel_from_json_with_mapping(Org_Id,Agent_Id, file_name):
     output_path = CONFIG["EXCEL_OUTPUT_PATH"]
     import os
     from DBExtractorUtil import firestore_select
+    from DBExtractorUtil import getAgentFileInfo
   
     results = firestore_select(Org_Id,Agent_Id)
     
@@ -62,7 +111,39 @@ def populate_excel_from_json_with_mapping(Org_Id,Agent_Id, file_name):
         raise ValueError("Hybrid search did not return any JSON result.")
     # Step 5: Populate Excel with JSON result
     import openpyxl
-    wb = openpyxl.load_workbook(output_path if os.path.exists(output_path) else template_path)
+    
+    agent_fileinfo = getAgentFileInfo(Org_Id, Agent_Id)
+    if not agent_fileinfo or not isinstance(agent_fileinfo, dict):
+        raise ValueError("Could not retrieve agent file info.")
+    bucket_name = agent_fileinfo.get("bucketname")
+    template_file_path = agent_fileinfo.get("templatefilepath")
+    outputFilePath = agent_fileinfo.get("outputFilePath")
+ 
+    if bucket_name and outputFilePath:
+        output_path = f"gs://{bucket_name}/{outputFilePath.lstrip('/')}"
+        template_path = output_path
+    # Set template_path as gs://<bucket_name>/<template_file_path> if both present
+    elif bucket_name and template_file_path:
+        template_path = f"gs://{bucket_name}/{template_file_path.lstrip('/')}"
+    elif template_file_path:
+        template_path = template_file_path
+
+    # Load workbook from GCS if needed
+    if template_path.startswith('gs://'):
+        from google.cloud import storage
+        import io
+        path = template_path[5:]
+        bucket_name, blob_name = path.split('/', 1)
+        client = storage.Client()
+        bucket = client.bucket(bucket_name)
+        blob = bucket.blob(blob_name)
+        buffer = io.BytesIO()
+        blob.download_to_file(buffer)
+        buffer.seek(0)
+        wb = openpyxl.load_workbook(buffer)
+    else:
+        wb = openpyxl.load_workbook(template_path)
+    # open template file with the one retrieved from fire store call above
     ws = wb.active
     headers = [cell.value for cell in ws[1]]
     # Do not clear existing rows; always append new records
@@ -90,12 +171,20 @@ def populate_excel_from_json_with_mapping(Org_Id,Agent_Id, file_name):
         rows = extract_rows_from_json(data, headers)
         for row in rows:
             ws.append(row)
-    wb.save(output_path)
-    return output_path
+    # Save the populated workbook to GCS if output_path is a GCS path
+    if output_path.startswith('gs://'):
+        save_wb_to_gcs(wb, output_path)
+        # Return signed URL for GCS file
+        return generate_signed_url(output_path)
+    else:
+        wb.save(output_path)
+        return output_path
 import sys
 import os
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from DBExtractorUtil import getSearchResults
+
+
 
 def call_hybrid_search_and_get_json(prompt, source_document, api_key=None):
     """
